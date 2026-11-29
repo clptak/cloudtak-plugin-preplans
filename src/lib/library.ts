@@ -3,8 +3,8 @@
  * files are the preplans. Visibility follows the library mission's TAK groups,
  * so each user only sees the libraries their channels allow.
  */
-import { server, std } from '../../../../src/std.ts';
-import Subscription from '../../../../src/base/subscription.ts';
+import { std } from './host.ts';
+import { savedMissionTokens } from './app.ts';
 import { isPreplanFile, preplanTitle } from './convert.ts';
 
 export const LIBRARY_PREFIX = 'Preplan Library';
@@ -33,48 +33,54 @@ function isLibrary(name: string): boolean {
     return name.trim().toLowerCase().startsWith(LIBRARY_PREFIX.toLowerCase());
 }
 
-/** The mission token CloudTAK saved when the user subscribed (needed for a password-protected library). */
-async function savedToken(guid: string): Promise<string | undefined> {
-    try {
-        return (await Subscription.from(guid))?.missiontoken;
-    } catch {
-        return undefined;
-    }
+interface MissionSummary {
+    guid: string;
+    name: string;
+    passwordProtected?: boolean;
+}
+
+interface MissionDetail {
+    contents?: Array<{
+        timestamp?: string;
+        data: { name?: string; hash?: string; size?: number; submissionTime?: string };
+    }>;
 }
 
 /** All preplan files across every library mission the user can see, sorted by name. */
 export async function listPreplans(): Promise<PreplanListing> {
     // Same flags as CloudTAK's own Data Sync list: without passwordProtected,
     // TAK Server leaves password-protected missions out entirely.
-    const { data, error } = await server.GET('/api/marti/mission', {
-        params: {
-            query: { passwordProtected: true, defaultRole: true } as never,
-        },
-    });
-    if (error || !data) throw new Error('Could not list missions');
+    let missions: MissionSummary[];
+    try {
+        missions = (await std('/api/marti/mission?passwordProtected=true&defaultRole=true') as {
+            items: MissionSummary[];
+        }).items;
+    } catch (err) {
+        throw new Error('Could not list missions', { cause: err });
+    }
 
-    const libraries = data.items.filter((mission) => isLibrary(mission.name));
+    const libraries = missions.filter((mission) => isLibrary(mission.name));
+    const tokens = libraries.length ? await savedMissionTokens() : new Map<string, string>();
 
     const preplans: Preplan[] = [];
     const problems: string[] = [];
     await Promise.all(libraries.map(async (library) => {
-        const token = await savedToken(library.guid);
-        const res = await server.GET('/api/marti/missions/{:guid}', {
-            params: {
-                path: { ':guid': library.guid },
-                query: { changes: false, logs: false },
-            },
-            headers: token ? { MissionAuthorization: token } : {},
-        });
-        if (res.error || !res.data) {
-            const reason = (res.error as { message?: string } | undefined)?.message ?? 'no response';
+        const token = tokens.get(library.guid);
+        let mission: MissionDetail;
+        try {
+            mission = await std(
+                `/api/marti/missions/${encodeURIComponent(library.guid)}?changes=false&logs=false`,
+                { headers: token ? { MissionAuthorization: token } : {} },
+            ) as MissionDetail;
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : 'no response';
             problems.push(library.passwordProtected && !token
                 ? `"${library.name}" is password protected - subscribe to it once (with its password) to read its preplans`
                 : `Could not read "${library.name}": ${reason}`);
             return;
         }
 
-        for (const content of res.data.contents ?? []) {
+        for (const content of mission.contents ?? []) {
             const filename = content.data.name ?? '';
             if (!content.data.hash || !isPreplanFile(filename)) continue;
             preplans.push({

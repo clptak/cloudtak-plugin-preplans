@@ -18,7 +18,13 @@ A CloudTAK plugin that copies a preplan into a mission. The copy is made of fres
 
 ## Install
 
-This is a build-time web plugin. Symlink or copy it to `app/plugins/preplans` in CloudTAK, or add it to `WEB_PLUGINS`.
+**Runtime bundle** (CloudTAK 14.2+, including the iOS and Android apps): build it with a CloudTAK checkout whose `app` dependencies are installed, then upload `dist/bundle/preplans-<version>.tar.gz` on the admin **Plugins** page and turn on **Enabled**.
+
+```bash
+npm run bundle
+```
+
+**Build-time plugin:** symlink or copy it to `app/plugins/preplans` in CloudTAK, or add it to `WEB_PLUGINS`. Don't also load the bundle on that web build; it would register twice.
 
 ```bash
 npm test   # converter tests (node --test)

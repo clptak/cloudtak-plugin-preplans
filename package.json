@@ -1,12 +1,17 @@
 {
     "name": "cloudtak-plugin-preplans",
-    "version": "0.1.0",
+    "version": "0.2.1",
+    "homepage": "https://github.com/clptak/cloudtak-plugin-preplans",
+    "cloudtak": {
+        "name": "Preplans"
+    },
     "description": "CloudTAK plugin: copy preplan GeoJSON files from a Preplan Library DataSync into any mission as fresh map objects",
     "type": "module",
     "private": true,
     "license": "AGPL-3.0",
     "scripts": {
-        "test": "node --experimental-strip-types --test 'src/lib/*.test.ts'"
+        "test": "node --experimental-strip-types --test 'src/lib/*.test.ts'",
+        "bundle": "node $HOME/.claude/skills/cloudtak-plugin-bundle/scripts/build.mjs ."
     },
     "peerDependencies": {
         "@tabler/icons-vue": "*",

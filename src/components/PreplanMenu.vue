@@ -104,12 +104,10 @@
 import { computed, onMounted, ref } from 'vue';
 import { IconMapPin, IconRefresh } from '@tabler/icons-vue';
 import { TablerIconButton, TablerInlineAlert, TablerNone } from '@tak-ps/vue-tabler';
-import MenuTemplate from '../../../../src/components/CloudTAK/util/MenuTemplate.vue';
-import { useMapStore } from '../../../../src/stores/map.ts';
+import MenuTemplate from './MenuTemplate.vue';
+import { activeMission } from '../lib/app.ts';
 import { LIBRARY_PREFIX, listPreplans, type Preplan } from '../lib/library.ts';
 import { loadPreplan } from '../lib/load.ts';
-
-const mapStore = useMapStore();
 
 const loading = ref(false);
 const listError = ref('');
@@ -120,7 +118,7 @@ const status = ref('');
 const statusError = ref(false);
 
 const target = computed(() => {
-    const mission = mapStore.mission;
+    const mission = activeMission();
     if (!mission) return undefined;
     return { guid: mission.guid, name: mission.meta.name, token: mission.missiontoken };
 });

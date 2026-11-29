@@ -2,15 +2,15 @@
  * Copy a preplan into a mission: fresh CoTs through the confirmed bulk submit
  * (PUT /api/marti/missions/:guid/cot), filed under a "Preplan - <name>" folder.
  */
-import { server, std } from '../../../../src/std.ts';
-import Subscription from '../../../../src/base/subscription.ts';
+import { std } from './host.ts';
+import { refreshMission } from './app.ts';
 import type { MissionLayer } from '../../../../src/types.ts';
 import { toMissionFeatures, type PreplanFeature } from './convert.ts';
 import { fetchPreplan, type Preplan } from './library.ts';
 
 /**
  * Each submit builds a Data Package, uploads it and waits for TAK Server to
- * confirm every CoT, which can outlast the `server` client's fixed 20s cap
+ * confirm every CoT, which can outlast the default 20s request limit
  * on a busy server. Smaller batches with their own longer limit keep each
  * request well inside it. (The route itself accepts up to 100.)
  */
@@ -56,21 +56,32 @@ function unwrapLayer(data: unknown): MissionLayer | undefined {
     return undefined;
 }
 
+function layersUrl(guid: string): string {
+    return `/api/marti/missions/${encodeURIComponent(guid)}/layer`;
+}
+
 async function ensureFolder(guid: string, name: string, token?: string): Promise<string> {
-    const list = await server.GET('/api/marti/missions/{:guid}/layer', {
-        params: { path: { ':guid': guid } },
-        headers: headers(token),
-    });
-    const existing = (list.data?.data ?? []).find((layer) => layer.name === name && layer.type === 'UID');
+    let layers: MissionLayer[] = [];
+    try {
+        layers = (await std(layersUrl(guid), { headers: headers(token) }) as { data?: MissionLayer[] }).data ?? [];
+    } catch (err) {
+        // Creating the folder reports a real access problem
+        console.warn('[preplans] could not list mission folders', err);
+    }
+    const existing = layers.find((layer) => layer.name === name && layer.type === 'UID');
     if (existing) return existing.uid;
 
-    const { data, error } = await server.POST('/api/marti/missions/{:guid}/layer', {
-        params: { path: { ':guid': guid } },
-        headers: headers(token),
-        body: { name, type: 'UID' },
-    });
-    const created = unwrapLayer(data);
-    if (error || !created) throw new Error(`Could not create the "${name}" folder`);
+    let created: MissionLayer | undefined;
+    try {
+        created = unwrapLayer(await std(layersUrl(guid), {
+            method: 'POST',
+            headers: headers(token),
+            body: { name, type: 'UID' },
+        }));
+    } catch (err) {
+        throw new Error(`Could not create the "${name}" folder`, { cause: err });
+    }
+    if (!created) throw new Error(`Could not create the "${name}" folder`);
     return created.uid;
 }
 
@@ -102,12 +113,11 @@ async function submit(guid: string, features: PreplanFeature[], token?: string):
 
 async function file(guid: string, folderUid: string, uids: string[], token?: string): Promise<void> {
     for (let i = 0; i < uids.length; i += FILE_BATCH) {
-        const { error } = await server.PUT('/api/marti/missions/{:guid}/layer/{:uid}/cot', {
-            params: { path: { ':guid': guid, ':uid': folderUid } },
+        await std(`${layersUrl(guid)}/${encodeURIComponent(folderUid)}/cot`, {
+            method: 'PUT',
             headers: headers(token),
             body: { uids: uids.slice(i, i + FILE_BATCH) },
         });
-        if (error) throw new Error(error.message);
     }
 }
 
@@ -137,8 +147,7 @@ export async function loadPreplan(req: LoadRequest): Promise<LoadResult> {
     // Show the copies right away on this client; other subscribers get them
     // through TAK Server. Non-fatal: the objects are already in the mission.
     try {
-        const sub = await Subscription.from(req.missionGuid);
-        if (sub) await sub.refresh();
+        await refreshMission(req.missionGuid);
     } catch (err) {
         console.warn('[preplans] loaded, but the local mission refresh failed', err);
     }

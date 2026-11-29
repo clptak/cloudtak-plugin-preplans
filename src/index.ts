@@ -3,6 +3,7 @@ import { defineAsyncComponent, markRaw } from 'vue';
 import { IconMapPins } from '@tabler/icons-vue';
 import type { PluginAPI, PluginInstance, PluginStatic } from '../../../plugin.ts';
 import { registerProvider, unregisterProvider } from './lib/provider.ts';
+import { bindApp } from './lib/app.ts';
 
 const PreplanMenu = defineAsyncComponent(() => import('./components/PreplanMenu.vue'));
 
@@ -23,6 +24,8 @@ export default class PreplansPlugin implements PluginInstance {
             name: ROUTE_NAME,
             component: PreplanMenu,
         }, 'home-menu');
+
+        bindApp(api);
 
         return new PreplansPlugin(api);
     }
